@@ -1,0 +1,256 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan — physics guard + real-time evaluator for the Interactive World Sim demo</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2d333b;--ink:#e6edf3;--mut:#9aa7b4;
+--accent:#4ea1ff;--good:#3fb950;--warn:#d29922;--bad:#f85149;--purple:#a371f7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+code{background:#0b1020;padding:.1em .4em;border-radius:4px;font-size:.85em;color:#cdd9e5}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+header{padding:30px 0 16px;border-bottom:1px solid var(--line);
+background:radial-gradient(1100px 280px at 18% -40%,#1b2740,transparent)}
+h1{margin:0 0 6px;font-size:23px}.sub{color:var(--mut);max-width:860px}
+nav{position:sticky;top:0;z-index:9;background:rgba(13,17,23,.95);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+nav .wrap{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+nav button{background:transparent;border:1px solid transparent;color:var(--mut);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+nav button:hover{color:var(--ink)}nav button.on{background:var(--panel2);color:var(--ink);border-color:var(--line)}
+main{padding:18px 0 80px}section{display:none}section.on{display:block;animation:f .25s ease}
+@keyframes f{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+h2{font-size:20px;margin:26px 0 10px}h3{font-size:15px;margin:16px 0 6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}
+.t-ctl{background:rgba(163,113,247,.16);color:var(--purple)}.t-mon{background:rgba(63,185,80,.15);color:var(--good)}
+.t-done{background:rgba(63,185,80,.15);color:var(--good)}.t-now{background:rgba(78,161,255,.16);color:var(--accent)}
+.t-next{background:rgba(210,153,34,.16);color:var(--warn)}
+.flow{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.node{flex:1;min-width:120px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;cursor:pointer}
+.node:hover{border-color:var(--accent)}.node b{display:block;margin-bottom:2px}.node .who{color:var(--mut);font-size:11px}
+.node.hook{border-color:var(--purple)}.node.hookm{border-color:var(--good)}
+.arrow{align-self:center;color:var(--mut);font-size:18px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--panel2);color:var(--mut);font-weight:600}
+.win{color:var(--good);font-weight:700}.muted{color:var(--mut)}
+.demo-row{display:flex;gap:16px;flex-wrap:wrap}
+canvas{background:#0a0e16;border:1px solid var(--line);border-radius:10px;outline:none}
+.ctrls{flex:1;min-width:240px}.ctrls label{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+.hud{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}
+.kbd{background:#0b1020;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 7px;font-family:ui-monospace,monospace;font-size:12px}
+.note{border-left:3px solid var(--accent);padding:6px 12px;background:var(--panel2);border-radius:0 8px 8px 0;margin:10px 0;font-size:13.5px}
+.foot{color:var(--mut);font-size:12.5px;border-top:1px solid var(--line);margin-top:30px;padding-top:14px}
+ul{margin:6px 0}li{margin:3px 0}.princ{display:flex;gap:10px;align-items:flex-start;margin:8px 0}.princ b{color:var(--accent)}
+.lineref{color:var(--purple);font-family:ui-monospace,monospace;font-size:12px}
+</style></head><body>
+<header><div class="wrap">
+<h1>🛠️ Plan — physics guard + real-time evaluator</h1>
+<p class="sub">For <b>Interactive World Simulator</b> (Wang et al.) — a latent-diffusion world model
+driven by WASD at 10&nbsp;Hz. Two additions: a <b>hard boundary that prevents 穿模</b> and a
+<b>real-time evaluator</b> that catches physical flaws. Grounded in the actual code
+(<code>deploy/server.py</code>), in your fork. Try the live demo in tab 2.</p>
+</div></header>
+<nav><div class="wrap">
+<button data-s="overview" class="on">Overview</button>
+<button data-s="demo">Guard + Evaluator (live)</button>
+<button data-s="pipeline">Where it hooks in</button>
+<button data-s="models">Model choices</button>
+<button data-s="plan">Milestones</button>
+</div></nav>
+<main><div class="wrap">
+
+<section id="overview" class="on">
+<h2>What the demo actually is — and the gap</h2>
+<div class="card">
+<p>A <b>latent-diffusion world model</b>: WASD → a low-dim <b>end-effector pose delta</b> →
+<code>curr_action</code> (accumulated, normalized, <code>clamp(-1,1)</code>) →
+<code>dynamics_forward(latent, action)</code> → decode latent → 128² image → upscale → WebSocket
+→ a <code>&lt;canvas&gt;</code>. 10 Hz. The “hand” is an <b>ALOHA robot gripper with known kinematics</b>
+(<code>KinHelper</code>), not a human hand.</p>
+<div class="note"><b>The gap:</b> in the live loop the accumulated action goes <i>straight into the
+model with no kinematic/object constraint</i> — only <code>clamp(-1,1)</code>. That’s exactly why
+穿模 happens, and exactly where the guard goes.</div>
+</div>
+<h2>One idea, two insertion points</h2>
+<div class="card"><div class="grid">
+<div><span class="tag t-ctl">CONTROL-TIME</span><h3>Prevent 穿模</h3>
+Constrain the <b>action / EE pose</b> <i>before</i> <code>dynamics_forward</code>. You already know
+the gripper pose (it <i>is</i> the action) — so this is a cheap kinematic clamp, not a perception problem.</div>
+<div><span class="tag t-mon">MONITOR-TIME</span><h3>Catch flaws</h3>
+Watch the <b>decoded frame</b> with deterministic CV rules. Action-consistency, penetration, temporal
+coherence — overlay on the canvas, optionally feed back to clamp.</div>
+</div></div>
+<h2>Principles</h2>
+<div class="card">
+<div class="princ"><b>1.</b><div><b>No VLM in the loop.</b> 10 Hz = 100 ms/frame; frontier VLM judges are
+6–24 s <i>and</i> hallucinate (we measured one model giving 3 different categories/boxes on one clip).
+CV rules only; reserve a VLM for offline audits.</div></div>
+<div class="princ"><b>2.</b><div><b>Constrain the action, evaluate the frame.</b> You can’t un-clip a
+decoded image; you can stop the EE before it enters the object.</div></div>
+<div class="princ"><b>3.</b><div><b>The gripper pose is already known</b> from <code>curr_action</code> +
+<code>KinHelper</code> FK — <b>no HaMeR / no hand 3D</b> needed. Big simplification vs a human-hand demo.</div></div>
+<div class="princ"><b>4.</b><div><b>Exploit the known action + camera calibration.</b> The repo has
+<code>real_world/aloha_extrinsics</code> — project the commanded EE motion to image space and compare to
+observed motion. That makes action-consistency <i>precise</i>.</div></div>
+<div class="princ"><b>5.</b><div><b>Precompute the static scene once.</b> Per-task init images exist
+(<code>deploy/real_*</code>); build object geometry once, track only what moves.</div></div>
+</div>
+</section>
+
+<section id="demo">
+<h2>Live: the guard and the evaluator, abstracted</h2>
+<p class="sub">Click the panel, drive the gripper with <span class="kbd">W</span><span class="kbd">A</span>
+<span class="kbd">S</span><span class="kbd">D</span>. The <b>hand</b> = the gripper (its pose <i>is</i>
+the action — known). The grey block = an object / workspace keep-out in EE space. Toggle the guard and a
+“world-model glitch” to see each pillar.</p>
+<div class="card"><div class="demo-row">
+<canvas id="demo" width="560" height="320" tabindex="0"></canvas>
+<div class="ctrls">
+<label><input type="checkbox" id="guard" checked> <b style="color:var(--purple)">Physics guard</b>
+— clamp the EE pose at the object/workspace boundary (the kinematic SDF clamp at <span class="lineref">server.py:445</span>)</label>
+<label><input type="checkbox" id="glitch"> <b style="color:var(--bad)">Inject world-model glitch</b>
+— model ignores the action / teleports (the real failure the evaluator catches)</label>
+<div class="hud" id="hud"></div>
+<p class="muted" style="font-size:12px;margin-top:8px">Guard ON → the gripper can’t be commanded into
+the block (穿模 prevented). Guard OFF → it clips through and the <b style="color:var(--bad)">evaluator</b>
+boxes the penetration. Glitch ON → it also flags <b>action-inconsistency</b> (commanded but no motion)
+and <b>teleport</b> — the two world-model failures.</p>
+</div></div></div>
+<div class="note">In the real system the block becomes the <b>object keep-out in EE/world coords</b>
+(static = workspace+known objects; dynamic = SAM 3.1 tracked), the hand is the <b>gripper pose from
+<code>curr_action</code>+FK</b>, the clamp uses <b><code>KinHelper</code></b>, and the evaluator runs
+<b>RAFT flow vs the commanded EE delta</b> on the decoded frame. Same logic, real geometry.</div>
+</section>
+
+<section id="pipeline">
+<h2>Where it hooks into <code>deploy/server.py</code></h2>
+<p class="sub">Two small modules, two ~2-line hooks — non-invasive. Click a node.</p>
+<div class="card">
+<div class="flow">
+<div class="node" data-d="wasd"><b>WASD</b><span class="who">parse_action → EE delta</span></div>
+<div class="arrow">→</div>
+<div class="node" data-d="accum"><b>accumulate</b><span class="who">curr_action += δ · clamp(-1,1)</span></div>
+<div class="arrow">→</div>
+<div class="node hook" data-d="guard"><b>① 穿模 GUARD</b><span class="who">physics_guard() · server.py:445</span></div>
+<div class="arrow">→</div>
+<div class="node" data-d="wm"><b>world model</b><span class="who">dynamics_forward → latent</span></div>
+<div class="arrow">→</div>
+<div class="node" data-d="dec"><b>decode</b><span class="who">render_img_cm → 128² → upscale</span></div>
+<div class="arrow">→</div>
+<div class="node hookm" data-d="eval"><b>② EVALUATOR</b><span class="who">evaluate() · server.py:466</span></div>
+<div class="arrow">→</div>
+<div class="node" data-d="ws"><b>stream</b><span class="who">JPEG + boxes → canvas HUD</span></div>
+</div>
+<div class="hud" id="nodeinfo" style="margin-top:14px">Click a node…</div>
+</div>
+<div class="card"><h3>Delivery (won’t disturb mored’s code)</h3>
+Two new files in the fork — <code>deploy/physics_guard.py</code> and <code>deploy/evaluator.py</code> —
+each called in one line inside the existing loop. The fork symlinks the checkpoints/data, so it runs
+exactly like the original, plus the two hooks.</div>
+</section>
+
+<section id="models">
+<h2>Model choices (corrected for <i>this</i> system)</h2>
+<table>
+<tr><th>role</th><th>pick</th><th>why — and why not the generic answer</th></tr>
+<tr><td>gripper pose (for the guard)</td><td class="win">KinHelper FK from <code>curr_action</code></td>
+<td><b>No HaMeR / no hand 3D.</b> The hand is a robot gripper and its pose <i>is</i> the action — already
+in the loop, with FK/IK helpers (<code>compute_ik_from_mat</code>). Microseconds.</td></tr>
+<tr><td>object geometry (once)</td><td class="win">SAM 3 + Depth Pro / SAM 3D</td>
+<td>From the per-task init images → static keep-out volumes in world coords (via the camera extrinsics).
+<b>Not Depth-Anything</b>: relative + flickery. Computed once per task, not per frame.</td></tr>
+<tr><td>dynamic object tracking</td><td class="win">SAM 3.1</td>
+<td>Objects move (push/sweep). Real-time concept tracking with IDs in one model. <b>Not SAM 2</b>
+(one object, needs a separate detector). Only needed for the v2 object-aware guard/penetration.</td></tr>
+<tr><td>temporal coherence</td><td class="win">RAFT flow-consistency</td>
+<td><b>Already built</b> (in the vlm-evaluator grounding layer) — deterministic, &lt;10 ms on 128².</td></tr>
+<tr><td>action-consistency</td><td class="win">RAFT flow vs commanded EE delta</td>
+<td>Project the EE delta to image (extrinsics) → expected gripper motion; compare to observed flow.
+Cheapest, label-free, precise — unique to an action-conditioned model.</td></tr>
+</table>
+</section>
+
+<section id="plan">
+<h2>Milestones</h2>
+<div class="card"><h3>Done <span class="tag t-done">✓</span></h3><ul>
+<li>Forked the repo to <code>/workspace/users/leochli/interactive_world_sim</code> (code copied, checkpoints/data symlinked, fresh git + upstream).</li>
+<li>Read the real loop; identified the gap (no action constraint) and the two hook points (server.py:445 / :466).</li>
+<li>RAFT flow-consistency detector built (deterministic; fps-invariance probe) in the vlm-evaluator grounding layer — reusable here.</li>
+</ul></div>
+<div class="card"><h3>Now <span class="tag t-now">▶</span></h3><ul>
+<li><b>Guard v1</b> — <code>deploy/physics_guard.py</code>: unnormalize <code>curr_action</code> → world EE
+pose → clamp vs workspace + self-collision + static object keep-out (KinHelper) → re-normalize. Hook at server.py:445.</li>
+<li><b>Action-consistency evaluator</b> — <code>deploy/evaluator.py</code>: RAFT flow vs commanded EE delta
+(+ temporal coherence). Hook at server.py:466; overlay boxes on the canvas.</li>
+</ul></div>
+<div class="card"><h3>Next <span class="tag t-next">→</span></h3><ul>
+<li><b>Guard v2</b> — SAM 3.1 tracks the moving object → dynamic keep-out (lift to world via extrinsics).</li>
+<li><b>Penetration evaluator</b> — SAM 3.1 masks + depth ordering; feed back to the guard.</li>
+<li><b>HUD</b> in <code>deploy/index.html</code> — draw boxes/flags on the existing 1024² canvas.</li>
+<li><b>Validation</b> — log guard activations + evaluator flags over teleop sessions; offline, compare against a VLM audit on the same clips (the vlm-evaluator harness).</li>
+</ul></div>
+<div class="note"><b>First build:</b> Guard v1 + the action-consistency evaluator — both cheap, fit the
+100 ms/frame budget, need no new heavy models, and hook into <code>server.py</code> in two lines each.</div>
+</section>
+
+<div class="foot">Plan for the forked Interactive World Simulator demo ·
+<code>/workspace/users/leochli/interactive_world_sim</code> · guard + evaluator hook into
+<code>deploy/server.py</code> · grounding layer reused from the vlm-evaluator repo.</div>
+</div></main>
+<script>
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+ document.querySelectorAll('section').forEach(s=>s.classList.remove('on'));
+ b.classList.add('on');document.getElementById(b.dataset.s).classList.add('on');window.scrollTo(0,0);});
+const INFO={
+ wasd:"WASD/IJKL → parse_action() → a low-dim end-effector pose DELTA (4-d pusht/grasp/sweep, 6-d rope). The action is EE pose, not pixels.",
+ accum:"curr_action += scaled δ, then clamp(-1,1). This normalized EE action is what's fed to the world model. NOTE: no kinematic/object constraint here today — only the numeric clamp.",
+ guard:"① 穿模 GUARD [insert after server.py:445] — unnormalize curr_action → world EE pose (normalizer + action_min/max are already in scope); check vs workspace bounds, self/arm-arm collision (KinHelper), and static object keep-out; project out of any violation; re-normalize. Microseconds, no vision.",
+ wm:"Latent dynamics: dynamics_forward(curr_latent, action) → next latent. Generative & imperfect — may still render penetration even for a valid action, which is why the evaluator exists.",
+ dec:"render_img_cm decodes the latent → 128² RGB → upscale_frame → 1024². This is the frame the evaluator and the client see.",
+ eval:"② EVALUATOR [insert after server.py:466] — on (prev_frame, this_frame, commanded δ): action-consistency (RAFT flow vs projected EE motion), temporal coherence (RAFT fwd-bwd, BUILT), and (v2) penetration (SAM 3.1 + depth). Emits boxes/flags. <10 ms heavy parts on 128².",
+ ws:"struct-prefixed JPEG over WebSocket → canvas drawImage. Add box/flag overlays here (or send a side-channel JSON the canvas draws).",
+};
+document.querySelectorAll('.node').forEach(n=>n.onclick=()=>{document.getElementById('nodeinfo').textContent=INFO[n.dataset.d]||'';});
+// live demo (same abstraction as before, re-captioned to the real system)
+const cv=document.getElementById('demo'),ctx=cv.getContext('2d');
+const obj={x:300,y:130,w:110,h:110};let hand={x:70,y:150,w:50,h:38};
+const keys={};let prevented=0,flagged=0,lastFlag='—';
+cv.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if('wasd'.includes(k)){keys[k]=1;e.preventDefault();}});
+cv.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=0;});
+const gOn=()=>document.getElementById('guard').checked,glOn=()=>document.getElementById('glitch').checked;
+function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function inter(a,b){const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);return{x,y,w:x2-x,h:y2-y};}
+function step(){
+ let vx=0,vy=0;const sp=2.6;
+ if(keys.a)vx-=sp;if(keys.d)vx+=sp;if(keys.w)vy-=sp;if(keys.s)vy+=sp;
+ const cmd=(vx||vy);let ax=vx,ay=vy,ignored=false,teleport=false;
+ if(glOn()&&cmd&&Math.random()<0.05){ax=0;ay=0;ignored=true;}
+ if(glOn()&&Math.random()<0.012){hand.x+=Math.random()*140-70;teleport=true;}
+ let nx=hand.x+ax,ny=hand.y+ay;
+ if(gOn()){if(aabb({x:nx,y:hand.y,w:hand.w,h:hand.h},obj)){nx=hand.x;prevented++;}
+   if(aabb({x:hand.x,y:ny,w:hand.w,h:hand.h},obj)){ny=hand.y;prevented++;}}
+ nx=Math.max(0,Math.min(cv.width-hand.w,nx));ny=Math.max(0,Math.min(cv.height-hand.h,ny));
+ hand.x=nx;hand.y=ny;let flag=null;
+ if(aabb(hand,obj))flag={t:'穿模 / penetration',box:inter(hand,obj),c:'#f85149'};
+ else if(ignored)flag={t:'action-inconsistency',box:hand,c:'#d29922'};
+ else if(teleport)flag={t:'temporal teleport',box:hand,c:'#a371f7'};
+ if(flag){flagged++;lastFlag=flag.t;}draw(vx,vy,flag);requestAnimationFrame(step);}
+function draw(vx,vy,flag){
+ ctx.clearRect(0,0,cv.width,cv.height);
+ ctx.fillStyle='#39414f';ctx.strokeStyle='#6b7686';ctx.lineWidth=2;
+ ctx.fillRect(obj.x,obj.y,obj.w,obj.h);ctx.strokeRect(obj.x,obj.y,obj.w,obj.h);
+ ctx.fillStyle='#9aa7b4';ctx.font='11px monospace';ctx.fillText('object keep-out (EE/world space)',obj.x,obj.y-6);
+ ctx.fillStyle='#1f6feb';ctx.strokeStyle='#4ea1ff';ctx.fillRect(hand.x,hand.y,hand.w,hand.h);
+ ctx.strokeRect(hand.x,hand.y,hand.w,hand.h);ctx.fillStyle='#cdd9e5';ctx.fillText('gripper',hand.x+5,hand.y+22);
+ if(vx||vy){const cx=hand.x+hand.w/2,cy=hand.y+hand.h/2;ctx.strokeStyle='#3fb950';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+vx*9,cy+vy*9);ctx.stroke();}
+ if(flag){const b=flag.box;ctx.lineWidth=3;ctx.strokeStyle=flag.c;
+  ctx.strokeRect(b.x,b.y,Math.max(6,b.w),Math.max(6,b.h));
+  ctx.fillStyle=flag.c;ctx.fillRect(b.x,Math.max(0,b.y-16),ctx.measureText(flag.t).width+12,15);
+  ctx.fillStyle='#06101f';ctx.font='bold 11px monospace';ctx.fillText(flag.t,b.x+5,Math.max(11,b.y-4));}
+ const g=gOn();document.getElementById('hud').innerHTML=
+  `guard: <b style="color:${g?'#3fb950':'#f85149'}">${g?'ON':'OFF'}</b>   穿模 prevented: <b>${prevented}</b><br>`+
+  `evaluator flags: <b>${flagged}</b>   last: <b style="color:#f0b">${lastFlag}</b>`;}
+draw(0,0,null);requestAnimationFrame(step);
+</script></body></html>
